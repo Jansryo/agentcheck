@@ -239,7 +239,7 @@
   function leaderboardProviders() {
     var urls = [net.rpc];
     if (net.chainId === 56) {
-      urls.push("https://bsc-dataseed1.ninicoin.io", "https://1rpc.io/bnb");
+      urls = ["https://bsc-dataseed1.ninicoin.io", "https://bsc-dataseed1.defibit.io", "https://1rpc.io/bnb", net.rpc];
     }
     return urls.map(function (url) { return new ethers.JsonRpcProvider(url, undefined, { batchMaxCount: 1 }); });
   }
@@ -280,7 +280,7 @@
       var latest = await getLatestBlock(providers);
       var totals = new Map();   // address -> { total, bestStreak }
       var from = net.deployedBlock;
-      var step = 10000;
+      var step = 50000;
       // Scan the full range since deployment. If an RPC rejects a range or
       // rate-limits it, shrink the chunk and retry; fallback RPCs are tried
       // inside getLeaderboardLogs before the chunk is reduced.
@@ -290,8 +290,8 @@
         try {
           logs = await getLeaderboardLogs(providers, from, to);
         } catch (e) {
-          if (step > 2000) {
-            step = Math.max(2000, Math.floor(step / 2));
+          if (step > 5000) {
+            step = Math.max(5000, Math.floor(step / 2));
             continue;
           }
           throw e;
@@ -305,7 +305,7 @@
           totals.set(addr, cur);
         }
         from = to + 1;
-        if (from <= latest) await sleep(300);
+        if (from <= latest) await sleep(150);
       }
       loading.style.display = "none";
       if (totals.size === 0) { empty.style.display = "block"; return; }
