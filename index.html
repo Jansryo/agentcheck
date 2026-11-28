@@ -234,6 +234,40 @@
   // ---- leaderboard ---------------------------------------------------------
   var CHECKIN_TOPIC = ethers.id("CheckIn(address,uint256,uint256,uint256)");
 
+  function sleep(ms) { return new Promise(function (resolve) { setTimeout(resolve, ms); }); }
+
+  function leaderboardProviders() {
+    var urls = [net.rpc];
+    if (net.chainId === 56) {
+      urls.push("https://bsc-dataseed1.ninicoin.io", "https://1rpc.io/bnb");
+    }
+    return urls.map(function (url) { return new ethers.JsonRpcProvider(url); });
+  }
+
+  async function getLatestBlock(providers) {
+    var lastErr = null;
+    for (var i = 0; i < providers.length; i++) {
+      try { return await providers[i].getBlockNumber(); }
+      catch (e) { lastErr = e; await sleep(250); }
+    }
+    throw lastErr;
+  }
+
+  async function getLeaderboardLogs(providers, from, to) {
+    var lastErr = null;
+    for (var i = 0; i < providers.length; i++) {
+      try {
+        return await providers[i].getLogs({
+          address: net.agentCheck, fromBlock: from, toBlock: to, topics: [CHECKIN_TOPIC]
+        });
+      } catch (e) {
+        lastErr = e;
+        await sleep(250);
+      }
+    }
+    throw lastErr;
+  }
+
   async function loadLeaderboard() {
     var loading = $("boardLoading"), empty = $("boardEmpty"), table = $("boardTable");
     if (!agentCheck || !net.deployedBlock) {
@@ -242,17 +276,26 @@
       return;
     }
     try {
-      var latest = await readProvider.getBlockNumber();
+      var providers = leaderboardProviders();
+      var latest = await getLatestBlock(providers);
       var totals = new Map();   // address -> { total, bestStreak }
       var from = net.deployedBlock;
-      var step = 2000;
-      var scanned = 0;
-      // Safety cap: at most 500,000 blocks per load.
-      while (from <= latest && scanned < 500000) {
+      var step = 50000;
+      // Scan the full range since deployment. If an RPC rejects a range or
+      // rate-limits it, shrink the chunk and retry; fallback RPCs are tried
+      // inside getLeaderboardLogs before the chunk is reduced.
+      while (from <= latest) {
         var to = Math.min(from + step - 1, latest);
-        var logs = await readProvider.getLogs({
-          address: net.agentCheck, fromBlock: from, toBlock: to, topics: [CHECKIN_TOPIC]
-        });
+        var logs;
+        try {
+          logs = await getLeaderboardLogs(providers, from, to);
+        } catch (e) {
+          if (step > 2000) {
+            step = Math.max(2000, Math.floor(step / 2));
+            continue;
+          }
+          throw e;
+        }
         for (var i = 0; i < logs.length; i++) {
           var parsed = agentCheck.interface.parseLog(logs[i]);
           var addr = parsed.args.user.toLowerCase();
@@ -261,8 +304,8 @@
           if (parsed.args.streak > cur.bestStreak) cur.bestStreak = parsed.args.streak;
           totals.set(addr, cur);
         }
-        scanned += (to - from + 1);
         from = to + 1;
+        if (from <= latest) await sleep(100);
       }
       loading.style.display = "none";
       if (totals.size === 0) { empty.style.display = "block"; return; }
