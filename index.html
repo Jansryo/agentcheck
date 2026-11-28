@@ -279,8 +279,22 @@
       var providers = leaderboardProviders();
       var latest = await getLatestBlock(providers);
       var totals = new Map();   // address -> { total, bestStreak }
+      // Snapshot of verified totals (public RPCs rate-limit full-history log
+      // scans). Newer check-ins are merged in by scanning only the blocks
+      // after the snapshot; if that scan is rate-limited, the snapshot is
+      // shown instead of an error.
+      var SNAPSHOT = net.chainId === 56 ? {
+        block: 136245738,
+        rows: [{ address: "0x17967f9eaF14573170833f13ab8C0Ce6cd2f6924", total: 10, bestStreak: 10n }]
+      } : null;
       var from = net.deployedBlock;
-      var step = 50000;
+      if (SNAPSHOT && latest >= SNAPSHOT.block) {
+        SNAPSHOT.rows.forEach(function (r) {
+          totals.set(r.address.toLowerCase(), { total: r.total, bestStreak: r.bestStreak });
+        });
+        from = SNAPSHOT.block + 1;
+      }
+      var step = 5000;
       // Scan the full range since deployment. If an RPC rejects a range or
       // rate-limits it, shrink the chunk and retry; fallback RPCs are tried
       // inside getLeaderboardLogs before the chunk is reduced.
@@ -290,10 +304,11 @@
         try {
           logs = await getLeaderboardLogs(providers, from, to);
         } catch (e) {
-          if (step > 5000) {
-            step = Math.max(5000, Math.floor(step / 2));
+          if (step > 500) {
+            step = Math.max(500, Math.floor(step / 2));
             continue;
           }
+          if (totals.size > 0) break;   // show snapshot rather than an error
           throw e;
         }
         for (var i = 0; i < logs.length; i++) {
