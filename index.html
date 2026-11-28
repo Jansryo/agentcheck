@@ -241,7 +241,7 @@
     if (net.chainId === 56) {
       urls.push("https://bsc-dataseed1.ninicoin.io", "https://1rpc.io/bnb");
     }
-    return urls.map(function (url) { return new ethers.JsonRpcProvider(url); });
+    return urls.map(function (url) { return new ethers.JsonRpcProvider(url, undefined, { batchMaxCount: 1 }); });
   }
 
   async function getLatestBlock(providers) {
@@ -280,7 +280,7 @@
       var latest = await getLatestBlock(providers);
       var totals = new Map();   // address -> { total, bestStreak }
       var from = net.deployedBlock;
-      var step = 50000;
+      var step = 10000;
       // Scan the full range since deployment. If an RPC rejects a range or
       // rate-limits it, shrink the chunk and retry; fallback RPCs are tried
       // inside getLeaderboardLogs before the chunk is reduced.
@@ -305,7 +305,7 @@
           totals.set(addr, cur);
         }
         from = to + 1;
-        if (from <= latest) await sleep(100);
+        if (from <= latest) await sleep(300);
       }
       loading.style.display = "none";
       if (totals.size === 0) { empty.style.display = "block"; return; }
